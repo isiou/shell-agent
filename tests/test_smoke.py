@@ -1,4 +1,6 @@
-﻿"""冒烟测试：验证包可导入、工具行为、危险命令拦截、路径约束。"""
+﻿"""
+冒烟测试：验证包可导入、工具行为、危险命令拦截、路径约束
+"""
 
 import json
 
@@ -50,4 +52,3 @@ def test_path_escape_blocked(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "work_dir", tmp_path)
     result = json.loads(read_file.invoke({"path": "../../etc/passwd"}))
     assert result["ok"] is False
-

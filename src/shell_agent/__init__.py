@@ -1,11 +1,12 @@
-﻿"""shell-agent: 基于 LangChain 的本地多轮 Shell Agent。"""
-
 from .config import settings
+from .logging_setup import get_logger, setup_logging
 from .main import build_agent, main
 from .tools import ALL_TOOLS, list_dir, read_file, run_shell, search_files, write_file
 
 __all__ = [
     "settings",
+    "setup_logging",
+    "get_logger",
     "build_agent",
     "main",
     "ALL_TOOLS",

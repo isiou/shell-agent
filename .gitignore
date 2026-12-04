@@ -20,4 +20,3 @@ wheels/
 # Agent runtime artifacts
 *.log
 .agent_sessions.sqlite
-
