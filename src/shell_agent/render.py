@@ -22,7 +22,7 @@ _configured = False
 
 def _enable_windows_vt() -> None:
     """Windows 控制台启用 ANSI 转义序列"""
-    kernel32 = ctypes.windll.kernel32
+    kernel32 = vars(ctypes)["windll"].kernel32
     handle = kernel32.GetStdHandle(-11)
     mode = ctypes.c_uint32()
     if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
