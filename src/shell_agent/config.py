@@ -45,7 +45,7 @@ class Settings:
     )
     # 工具输出最大字符数
     max_output_chars: int = field(
-        default_factory=lambda: int(os.getenv("AGENT_MAX_OUTPUT_CHARS", "4000"))
+        default_factory=lambda: int(os.getenv("AGENT_MAX_OUTPUT_CHARS", "12000"))
     )
     # 写与执行类工具是否需要人工确认
     require_confirmation: bool = field(
