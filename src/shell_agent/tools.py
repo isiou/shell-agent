@@ -56,9 +56,7 @@ def _resolve(path: str) -> Path:
     try:
         p.relative_to(settings.work_dir)
     except ValueError:
-        raise PermissionError(
-            f"路径超出允许的工作目录范围: {settings.work_dir}"
-        ) from None
+        raise PermissionError(f"路径超出允许的工作目录范围: {settings.work_dir}") from None
     return p
 
 
@@ -102,9 +100,7 @@ def list_dir(path: str = ".") -> str:
         if not target.is_dir():
             return _err(f"不是目录: {target}")
         entries = []
-        for item in sorted(
-            target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())
-        ):
+        for item in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
             entries.append(
                 {
                     "name": item.name,
@@ -140,6 +136,7 @@ def read_file(path: str, max_chars: int = 12000) -> str:
         logger.info("读取文件: %s (%d 字符)", target, len(text))
         return _ok(
             path=str(target),
+            chars=len(text),
             truncated=truncated,
             content=text[:max_chars],
         )

@@ -1,3 +1,4 @@
+from .agents_md import AgentsInjector, load_agents_md, wrap_agents_md
 from .config import settings
 from .logging_setup import get_logger, setup_logging
 from .main import build_agent, main
@@ -7,6 +8,9 @@ __all__ = [
     "settings",
     "setup_logging",
     "get_logger",
+    "AgentsInjector",
+    "load_agents_md",
+    "wrap_agents_md",
     "build_agent",
     "main",
     "ALL_TOOLS",
