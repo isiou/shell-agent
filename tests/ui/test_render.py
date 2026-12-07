@@ -15,11 +15,13 @@ def _plain(text: str) -> str:
 
 def test_print_welcome(capsys):
     render.print_welcome("shell-agent", "0.2.0", "deepseek-chat", "default", "/work")
-    out = capsys.readouterr().out
+    out = _plain(capsys.readouterr().out)
     assert "shell-agent v0.2.0" in out
     assert "deepseek-chat · default 模式" in out
     assert "/work" in out
-    assert "/help 查看全部命令" in out
+    assert "/help 查看命令" in out
+    assert "/status 查看状态" in out
+    assert "/exit 退出" in out
 
 
 def test_print_tool_shows_args(capsys):
@@ -158,11 +160,20 @@ def test_thinking_silent_without_terminal(capsys):
 
 
 def test_thinking_animates_in_terminal(monkeypatch):
+    """终端下应启动 spinner，停止后因 transient 擦除输出"""
     buffer = io.StringIO()
     monkeypatch.setattr(render, "console", Console(file=buffer, force_terminal=True, width=60))
     thinking = render.Thinking()
 
     thinking.start()
+    live = thinking._live
+    assert live is not None
+    assert live.transient is True
+    spinner = live.renderable.renderables[0]
+    assert str(spinner.text) == "思考中…"
+    assert list(spinner.frames) == render.THINKING_FRAMES
+
     thinking.stop()
 
-    assert "思考中…" in _plain(buffer.getvalue())
+    assert thinking._live is None
+    assert buffer.getvalue() == ""
