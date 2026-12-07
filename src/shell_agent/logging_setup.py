@@ -18,7 +18,7 @@ NOISY_LOGGERS = ("httpx", "httpcore", "openai", "urllib3", "asyncio")
 _configured = False
 
 
-def _resolve_log_path() -> Path:
+def resolve_log_path() -> Path:
     """解析日志文件路径，未配置时落到工作目录下的 logs/shell_agent.log"""
     raw = (settings.log_file or "").strip()
     path = Path(raw) if raw else settings.work_dir / "logs" / "shell_agent.log"
@@ -33,7 +33,7 @@ def setup_logging(level: int = logging.INFO) -> Path:
     """
     global _configured
 
-    log_path = _resolve_log_path()
+    log_path = resolve_log_path()
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     if _configured:
