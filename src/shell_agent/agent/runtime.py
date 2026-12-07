@@ -67,9 +67,15 @@ async def create_runtime() -> Runtime:
     settings.validate()
     project = load_project()
     project.mcp_tools = await mcp.load_tools(project.mcp_servers)
-    runtime = Runtime(project, HookRunner(project.hooks), session.build_checkpointer())
+    checkpointer = await session.build_checkpointer()
+    runtime = Runtime(project, HookRunner(project.hooks), checkpointer)
     runtime.agents = build_agents(runtime)
     return runtime
+
+
+async def close_runtime(runtime: Runtime) -> None:
+    """关闭运行期持有的 checkpointer 连接"""
+    await session.close_checkpointer(runtime.checkpointer)
 
 
 async def build_agent() -> Any:

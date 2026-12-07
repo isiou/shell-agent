@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import sys
+from pathlib import Path
 
 from . import __version__, commands
 from .agent import context, runtime, session
@@ -113,6 +114,14 @@ async def _main(argv: list[str] | None = None) -> None:
         render.print_warn(f"启动失败: {e}（详情见日志 {log_path}）")
         sys.exit(1)
 
+    try:
+        await _run_session(rt, args, log_path)
+    finally:
+        await runtime.close_runtime(rt)
+
+
+async def _run_session(rt: runtime.Runtime, args: argparse.Namespace, log_path: Path) -> None:
+    """驱动会话：恢复或新建线程，处理输入直至退出"""
     thread_id = session.latest_thread() if args.continue_session else None
     sess = Session(thread_id or session.new_thread_id())
     context.ensure_context_file()

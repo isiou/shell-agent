@@ -2,7 +2,6 @@
 会话管理：线程 id 生成、历史会话列举、checkpoint 裁剪与 checkpointer 构建
 """
 
-import atexit
 import logging
 import sqlite3
 import uuid
@@ -10,7 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.sqlite import SqliteSaver
+import aiosqlite
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from ..config import settings
 
@@ -139,19 +139,28 @@ def prune_sessions() -> None:
         logger.info("裁剪会话库: %d -> %d 条 checkpoint", before, after)
 
 
-def build_checkpointer() -> Any:
+async def build_checkpointer() -> Any:
     """构建 checkpointer，配置了会话库则用 SQLite 持久化"""
     path = db_path()
     if path:
+        conn: aiosqlite.Connection | None = None
         try:
-            cm = SqliteSaver.from_conn_string(str(path))
-            saver = cm.__enter__()
-            atexit.register(cm.__exit__, None, None, None)
             prune_sessions()
+            conn = await aiosqlite.connect(str(path))
+            saver = AsyncSqliteSaver(conn)
+            await saver.setup()
             logger.info("已启用 SQLite checkpointer: %s", path)
             return saver
         except Exception as e:
+            if conn is not None:
+                await conn.close()
             logger.warning("初始化 SQLite checkpointer 失败，退回内存: %s", e)
     from langgraph.checkpoint.memory import InMemorySaver
 
     return InMemorySaver()
+
+
+async def close_checkpointer(saver: Any) -> None:
+    """关闭 checkpointer 持有的数据库连接"""
+    if isinstance(saver, AsyncSqliteSaver):
+        await saver.conn.close()

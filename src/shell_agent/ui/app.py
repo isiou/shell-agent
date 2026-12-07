@@ -10,10 +10,13 @@ from typing import Any
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.document import Document
+from prompt_toolkit.filters import has_focus
 from prompt_toolkit.formatted_text import ANSI, FormattedText, to_formatted_text
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout import HSplit, Layout, Window
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.layout import Float, FloatContainer, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
@@ -34,17 +37,27 @@ STYLE = Style.from_dict(
         "status.mark": f"bg:#111c33 fg:{render.ACCENT} bold",
         "status.right": f"bg:#111c33 fg:{render.ACCENT_SOFT}",
         "status.confirm": f"bg:{render.ACCENT_DEEP} #ffffff bold",
-        "completion-menu.completion": "bg:#16233d #d6e4ff",
-        "completion-menu.completion.current": f"bg:{render.ACCENT} #0b1220",
-        "completion-menu.meta.completion": "bg:#16233d #7f93b5",
-        "completion-menu.meta.completion.current": f"bg:{render.ACCENT} #0b1220",
+        "completion-menu": "bg:#0f1a2e",
+        "completion-menu.completion": "bg:#0f1a2e #c7d7f0",
+        "completion-menu.completion.current": f"bg:{render.ACCENT_DEEP} #ffffff bold",
+        "completion-menu.meta.completion": "bg:#0f1a2e #6f84a8",
+        "completion-menu.meta.completion.current": f"bg:{render.ACCENT_DEEP} #d6e4ff",
         "scrollbar.background": "bg:#0b1220",
         "scrollbar.button": f"bg:{render.ACCENT_DEEP}",
     }
 )
 
 # 状态栏左侧提示
-HINT = "  / 查看命令 · ↑↓ 选择 · → 补齐"
+HINT = "  / 查看命令 · ↑↓ 选择 · → 补齐 · Ctrl+L 清屏"
+
+# 补全菜单最多展示的行数
+MENU_MAX_HEIGHT = 10
+
+# 翻页键每次滚动的行数
+SCROLL_PAGE = 10
+
+# 滚轮每次滚动的行数
+SCROLL_WHEEL = 3
 
 
 class TranscriptLexer(Lexer):
@@ -82,6 +95,7 @@ class TerminalApp:
         self._chunks: list[str] = []
         self._stream_text = ""
         self._thinking = False
+        self._follow = True
         self._confirm: ConfirmRequest | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._pending: list[Callable[[], None]] = []
@@ -103,6 +117,9 @@ class TerminalApp:
             style="class:input",
             accept_handler=self._on_accept,
         )
+        # complete_while_typing 只在插入文本时触发，删除走 _text_changed 会清空候选
+        # 这里补一次触发，保证删到一半时菜单仍然跟随前缀
+        self._input.buffer.on_text_changed += self._recomplete
         self._status_bar = Window(
             content=FormattedTextControl(self._status_text),
             height=1,
@@ -110,21 +127,34 @@ class TerminalApp:
         )
         self._app: Application[None] = Application(
             layout=Layout(
-                HSplit(
-                    [
-                        self._output,
-                        Window(height=1, char="─", style="class:rule"),
-                        self._input,
-                        Window(height=1, char="─", style="class:rule"),
-                        self._status_bar,
-                    ]
+                FloatContainer(
+                    content=HSplit(
+                        [
+                            self._output,
+                            Window(height=1, char="─", style="class:rule"),
+                            self._input,
+                            Window(height=1, char="─", style="class:rule"),
+                            self._status_bar,
+                        ]
+                    ),
+                    floats=[
+                        Float(
+                            xcursor=True,
+                            ycursor=True,
+                            content=CompletionsMenu(
+                                max_height=MENU_MAX_HEIGHT,
+                                scroll_offset=1,
+                                extra_filter=has_focus(self._input),
+                            ),
+                        )
+                    ],
                 ),
                 focused_element=self._input,
             ),
             key_bindings=self._bindings(),
             style=STYLE,
             full_screen=True,
-            mouse_support=False,
+            mouse_support=True,
         )
 
     # 输出通道
@@ -172,8 +202,28 @@ class TerminalApp:
     # 内部实现
 
     def _bindings(self) -> KeyBindings:
-        """全局按键：补齐与退出"""
+        """全局按键：清屏、翻页、补齐与退出"""
         bindings = key_bindings()
+
+        @bindings.add("c-l")
+        def _clear(event) -> None:
+            self._clear()
+
+        @bindings.add("pageup")
+        def _page_up(event) -> None:
+            self.scroll_output(-SCROLL_PAGE)
+
+        @bindings.add("pagedown")
+        def _page_down(event) -> None:
+            self.scroll_output(SCROLL_PAGE)
+
+        @bindings.add(Keys.ScrollUp)
+        def _wheel_up(event) -> None:
+            self.scroll_output(-SCROLL_WHEEL)
+
+        @bindings.add(Keys.ScrollDown)
+        def _wheel_down(event) -> None:
+            self.scroll_output(SCROLL_WHEEL)
 
         @bindings.add("c-c")
         @bindings.add("c-d")
@@ -191,8 +241,21 @@ class TerminalApp:
             return False
         if not text:
             return False
+        self._echo(text)
         self._submit(text)
         return False
+
+    def _echo(self, text: str) -> None:
+        """把用户输入回显到会话输出区"""
+        from rich.text import Text
+
+        line = Text.assemble((f"{render.PROMPT} ", render.ACCENT), (text, "bold"))
+        self._append(self._ansi(line))
+
+    def _recomplete(self, buffer: Any) -> None:
+        """文本变化后重新补全，覆盖删除字符的场景"""
+        if self._loop is not None and buffer.text.startswith("/"):
+            buffer.start_completion()
 
     def _submit(self, text: str) -> None:
         """在事件循环中执行输入处理"""
@@ -290,10 +353,30 @@ class TerminalApp:
         self._app.invalidate()
 
     def _sync(self) -> None:
-        """把输出行数同步到缓冲区并滚动到底部"""
+        """把输出行数同步到缓冲区，跟随底部时滚动到末尾"""
         lines = self._lines()
         text = "\n" * max(len(lines) - 1, 0)
         self._output.buffer.set_document(Document(text, len(text)), bypass_readonly=True)
+        if self._follow:
+            self._scroll_to_bottom()
+        self._app.invalidate()
+
+    def _scroll_to_bottom(self) -> None:
+        """把输出区滚到末尾，尚未渲染时跳过"""
+        window = self._output.window
+        info = window.render_info
+        if info is not None:
+            window.vertical_scroll = max(info.content_height - info.window_height, 0)
+
+    def scroll_output(self, delta: int) -> None:
+        """按行滚动输出区，delta 为负向上，向上滚动后停止跟随底部"""
+        window = self._output.window
+        info = window.render_info
+        if info is None:
+            return
+        limit = max(info.content_height - info.window_height, 0)
+        window.vertical_scroll = min(max(window.vertical_scroll + delta, 0), limit)
+        self._follow = window.vertical_scroll >= limit
         self._app.invalidate()
 
     def _status_text(self) -> FormattedText:

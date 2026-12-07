@@ -1,9 +1,10 @@
 """会话测试：checkpoint 裁剪、历史会话列举与 checkpointer 构建"""
 
+import asyncio
 import sqlite3
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from shell_agent.agent import session
 from shell_agent.config import settings
@@ -69,7 +70,7 @@ def test_prune_sessions_skips_without_db(monkeypatch):
 
 
 def test_prune_sessions_skips_missing_file(tmp_path, monkeypatch):
-    """会话库尚未创建时不应报错，更不应留下空库文件"""
+    """会话库尚未创建时不留下空库文件"""
     db = tmp_path / "missing.sqlite"
     monkeypatch.setattr(settings, "session_db", str(db))
     monkeypatch.setattr(settings, "session_keep", 5)
@@ -94,14 +95,44 @@ def test_prune_sessions_skips_missing_tables(tmp_path, monkeypatch):
 
 
 def test_build_checkpointer_uses_sqlite_on_fresh_db(tmp_path, monkeypatch):
-    """首次运行也应启用 SQLite 持久化，而不是退回内存"""
+    """首次运行启用 SQLite 持久化"""
     db = tmp_path / "fresh.sqlite"
     monkeypatch.setattr(settings, "session_db", str(db))
     monkeypatch.setattr(settings, "session_keep", 5)
 
-    saver = session.build_checkpointer()
+    async def _build():
+        saver = await session.build_checkpointer()
+        await session.close_checkpointer(saver)
+        return saver
 
-    assert isinstance(saver, SqliteSaver)
+    saver = asyncio.run(_build())
+
+    assert isinstance(saver, AsyncSqliteSaver)
+
+
+def test_build_checkpointer_supports_async_methods(tmp_path, monkeypatch):
+    """异步 astream 路径"""
+    db = tmp_path / "async.sqlite"
+    monkeypatch.setattr(settings, "session_db", str(db))
+    monkeypatch.setattr(settings, "session_keep", 5)
+
+    async def _roundtrip():
+        saver = await session.build_checkpointer()
+        try:
+            return await saver.aget_tuple({"configurable": {"thread_id": "t1"}})
+        finally:
+            await session.close_checkpointer(saver)
+
+    assert asyncio.run(_roundtrip()) is None
+
+
+def test_build_checkpointer_falls_back_to_memory(monkeypatch):
+    """未配置会话库时退回内存 checkpointer"""
+    monkeypatch.setattr(settings, "session_db", "")
+
+    saver = asyncio.run(session.build_checkpointer())
+
+    assert not isinstance(saver, AsyncSqliteSaver)
 
 
 def test_list_threads(tmp_path, monkeypatch):
@@ -137,7 +168,11 @@ def test_session_tracks_usage(monkeypatch):
     sess.track_usage(
         AIMessage(
             content="好",
-            usage_metadata={"input_tokens": 64000, "output_tokens": 10, "total_tokens": 64010},
+            usage_metadata={
+                "input_tokens": 64000,
+                "output_tokens": 10,
+                "total_tokens": 64010,
+            },
         )
     )
 
